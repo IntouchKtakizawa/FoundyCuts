@@ -1,6 +1,6 @@
 # FoundyCuts engineering handoff
 
-## Current milestone — 0.2
+## Current milestone — 0.3
 
 The editor is a React/TypeScript/Vite application. Zustand owns editable project state; source files stay local.
 
@@ -13,16 +13,19 @@ The editor is a React/TypeScript/Vite application. Zustand owns editable project
 | `src/workspace.ts` | Debounced autosave, initial recovery, serialized writes |
 | `src/preview.tsx` | Layered browser media preview and synchronized audio/video |
 | `src/export.ts` | Real-time canvas compositor, Web Audio mixer, MediaRecorder, progress, abort/cleanup |
+| `src/inspector.tsx` | Transform, keyframe, fade, colour and audio properties |
+| `src/title.tsx` | Transparent locally rendered title assets |
+| `src/previews.ts` | Cached poster and audio waveform previews |
 | `src/App.tsx` | Desktop editing workspace and editing interactions |
 | `tests/editor.e2e.ts` | End-to-end project and render smoke test |
 
 ## Priorities for the next agent
 
 1. Replace per-clip real-time rendering with a bounded media decoder/cache and deterministic frame scheduler. Establish audio/video sync and frame-accuracy tests before promising professional exports.
-2. Add audio waveform and video thumbnail caching, source relinking, and reliable timeline performance for long projects.
-3. Add cross-track drag movement, ripple edits, duplication, keyboard navigation and collision policies.
-4. Add transform controls (position/scale/rotation), text, transitions and keyframe evaluation shared by preview and export.
-5. Explore MP4 export with capability detection or a worker-based muxer. Keep WebM as a fallback.
+2. Improve waveform/poster caching, source relinking, and timeline performance for long projects.
+3. Extend ripple edits, keyboard navigation, collision policies and track operations.
+4. Extend the shared transform/keyframe evaluator with motion curves, editable text layers and advanced transitions.
+5. Expand native MP4 compatibility with a worker-based muxer and deterministic offline rendering. Keep WebM as a fallback.
 6. Improve storage: separate content-addressed assets from project metadata, multi-project workspace, quota feedback and cross-tab conflict control.
 
 ## Engineering rules

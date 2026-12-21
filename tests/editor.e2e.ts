@@ -83,3 +83,55 @@ test('import, trim, save, recover, reopen and export mixed media', async ({page}
   await page.getByRole('button',{name:'Pause',exact:true}).click();
 
 });
+
+test('create titles, animate a transform, use fades, manage tracks and render 1080p', async ({page},info) => {
+  await page.goto('./');
+  await expect(page.getByText('No media yet')).toBeVisible();
+  await page.getByRole('button',{name:'Create title',exact:true}).click();
+  await page.getByRole('textbox',{name:'Title text',exact:true}).fill('FoundyCuts titles');
+  await page.getByRole('button',{name:'Add title',exact:true}).click();
+  await expect(page.locator('.timeline-status')).toContainText('1 clips');
+  await page.locator('.properties label').filter({hasText:'Duration'}).locator('input').fill('2');
+  await page.getByLabel('Position X',{exact:true}).fill('0');
+  await page.getByTitle('Add keyframe at playhead').click();
+  await page.locator('.ruler').click({position:{x:64,y:12}});
+  await page.getByLabel('Position X',{exact:true}).fill('25');
+  await expect(page.locator('.keyframe')).toHaveCount(2);
+  await page.getByLabel('Fade in',{exact:true}).fill('0.2');
+  await page.getByLabel('brightness',{exact:true}).fill('1.25');
+  await page.locator('.ruler').click({position:{x:32,y:12}});
+  const transform = await page.locator('.screen img').evaluate(el=>(el as HTMLElement).style.transform);
+  expect(transform).toContain('12.5%');
+  await page.getByRole('button',{name:'Add video track',exact:true}).click();
+  await expect(page.locator('.timeline-status')).toContainText('5 tracks');
+  await page.getByRole('button',{name:'Duplicate clip',exact:true}).click();
+  await expect(page.locator('.timeline-status')).toContainText('2 clips');
+  await page.getByRole('button',{name:'Ripple delete',exact:true}).click();
+  await expect(page.locator('.timeline-status')).toContainText('1 clips');
+  // Move the remaining title between compatible video tracks via a real pointer drag.
+  const clip=page.locator('.clip').first();
+  const from=await clip.boundingBox(),to=await page.locator('.lane').first().boundingBox();
+  await page.mouse.move(from!.x+18,from!.y+14);await page.mouse.down();
+  await page.mouse.move(from!.x+18,to!.y+14,{steps:6});await page.mouse.up();
+  await expect(page.locator('.lane').first().locator('.clip')).toHaveCount(1);
+  await page.screenshot({path:info.outputPath('creative-workspace.png')});
+  await page.getByRole('button',{name:'Export',exact:true}).click();
+  await page.getByLabel('Resolution').selectOption('1080');
+  const format=page.getByLabel('Export format');
+  // MP4 is offered only when supported by the current browser.
+  const offered=await format.locator('option').allTextContents();
+  const mp4=offered.some(value=>value.includes('MP4'));
+  if(mp4)await format.selectOption('mp4');
+  const downloaded=page.waitForEvent('download',{timeout:45000});
+  await page.getByRole('button',{name:'Export video',exact:true}).click();
+  const path=info.outputPath(mp4?'creative.mp4':'creative.webm');
+  await (await downloaded).saveAs(path);
+  const bytes=await readFile(path);expect(bytes.length).toBeGreaterThan(1000);
+  const dimensions=await page.evaluate(async ({base64,mime})=>{
+    const data=Uint8Array.from(atob(base64),c=>c.charCodeAt(0));
+    const url=URL.createObjectURL(new Blob([data],{type:mime}));
+    const v=document.createElement('video');
+    try{await new Promise<void>((resolve,reject)=>{v.onloadedmetadata=()=>resolve();v.onerror=()=>reject(new Error('Invalid output'));v.src=url;});return [v.videoWidth,v.videoHeight];}finally{URL.revokeObjectURL(url);}
+  },{base64:bytes.toString('base64'),mime:mp4?'video/mp4':'video/webm'});
+  expect(dimensions).toEqual([1920,1080]);
+});

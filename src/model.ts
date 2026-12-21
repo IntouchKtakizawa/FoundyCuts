@@ -1,7 +1,9 @@
 export type MediaType = 'video' | 'audio' | 'image';
 export type TrackType = 'video' | 'audio';
+export type Transform = { x: number; y: number; scale: number; rotation: number; opacity: number };
+export type Keyframe = Transform & { time: number };
 export type Clip = {
-  id: string; mediaId: string; trackId: string; start: number; inPoint: number; duration: number; name: string; muted?: boolean; opacity?: number; volume?: number;
+  id: string; mediaId: string; trackId: string; start: number; inPoint: number; duration: number; name: string; muted?: boolean; opacity?: number; volume?: number; x?: number; y?: number; scale?: number; rotation?: number; brightness?: number; contrast?: number; saturation?: number; fadeIn?: number; fadeOut?: number; keyframes?: Keyframe[];
 };
 export type MediaItem = { id: string; name: string; type: MediaType; duration: number; url: string; file: File };
 export type Track = { id: string; name: string; type: TrackType; muted: boolean; hidden: boolean };
@@ -19,7 +21,7 @@ export const activeClips = (clips: Clip[], trackId: string, time: number) => cli
 export function splitClip(clip: Clip, time: number): [Clip, Clip] | null {
   const offset = time - clip.start;
   if (offset <= 0.02 || offset >= clip.duration - 0.02) return null;
-  return [{ ...clip, duration: offset }, { ...clip, id: crypto.randomUUID(), start: time, inPoint: clip.inPoint + offset, duration: clip.duration - offset }];
+  return [{ ...clip, duration: offset, fadeOut: 0 }, { ...clip, id: crypto.randomUUID(), start: time, inPoint: clip.inPoint + offset, duration: clip.duration - offset, fadeIn: 0 }];
 }
 export function snapTime(value: number, candidates: number[], tolerance: number) {
   const target = candidates.reduce((closest, point) => Math.abs(point - value) < Math.abs(closest - value) ? point : closest, Infinity);
@@ -47,3 +49,37 @@ export function sceneAt(clips: Clip[], tracks: Track[], media: MediaItem[], time
 }
 export const clipOpacity = (clip: Clip) => clamp(clip.opacity ?? 1, 0, 1);
 export const clipVolume = (clip: Clip) => clamp(clip.volume ?? 1, 0, 1);
+
+export const transformLimits = {x: [-100,100], y: [-100,100], scale: [.1,5], rotation: [-360,360], opacity: [0,1]} as const;
+export const transformKeys = Object.keys(transformLimits) as Array<keyof Transform>;
+export function baseTransform(clip: Clip): Transform {
+  return {x:clip.x??0,y:clip.y??0,scale:clip.scale??1,rotation:clip.rotation??0,opacity:clipOpacity(clip)};
+}
+export function transformAt(clip: Clip, sourceTime: number): Transform {
+  const frames = clip.keyframes ?? [];
+  if (!frames.length) return baseTransform(clip);
+  const first = frames[0], last = frames[frames.length-1];
+  if (sourceTime <= first.time) return first;
+  if (sourceTime >= last.time) return last;
+  const i = frames.findIndex(frame=>frame.time>=sourceTime);
+  const a=frames[i-1], b=frames[i], t=(sourceTime-a.time)/(b.time-a.time);
+  const result = baseTransform(clip);
+  for(const key of transformKeys) result[key]=a[key]+(b[key]-a[key])*t;
+  return result;
+}
+export function upsertKeyframe(clip: Clip, sourceTime: number, changes: Partial<Transform> = {}): Keyframe[] {
+  const time = Math.max(0, Math.round(sourceTime * 30)/30);
+  const frame = {...transformAt(clip,time),...changes,time};
+  for(const key of transformKeys) frame[key]=clamp(frame[key],transformLimits[key][0],transformLimits[key][1]);
+  return [...(clip.keyframes??[]).filter(other=>Math.abs(other.time-time)>.001),frame].sort((a,b)=>a.time-b.time);
+}
+export function fadeAt(clip: Clip, sourceTime: number) {
+  const local=sourceTime-clip.inPoint, remaining=clip.duration-local;
+  return Math.min(clip.fadeIn?clamp(local/clip.fadeIn,0,1):1,clip.fadeOut?clamp(remaining/clip.fadeOut,0,1):1);
+}
+export function visualAt(clip: Clip, sourceTime: number) {
+  const transform=transformAt(clip, sourceTime);
+  return {...transform, opacity:transform.opacity*fadeAt(clip,sourceTime),
+    filter: `brightness(${clip.brightness??1}) contrast(${clip.contrast??1}) saturate(${clip.saturation??1})`};
+}
+export function gainAt(clip: Clip, sourceTime: number) {return clipVolume(clip)*fadeAt(clip,sourceTime);}

@@ -1,7 +1,10 @@
-import { clipOpacity, clipVolume, projectDuration, sceneAt, type Clip, type MediaItem, type Track } from './model';
+import { gainAt, visualAt, projectDuration, sceneAt, type Clip, type MediaItem, type Track } from './model';
 
 type Prepared = { image?: HTMLImageElement; element?: HTMLMediaElement; gain?: GainNode };
-export type ExportSettings = { width: number; height: number; signal: AbortSignal; onProgress: (progress: number) => void };
+export type ExportFormat = 'webm' | 'mp4';
+const codecs:Record<ExportFormat,string[]>={webm:['video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm'],mp4:['video/mp4;codecs=avc1.42001f,mp4a.40.2','video/mp4;codecs=avc1.4d002a,mp4a.40.2','video/mp4;codecs=avc1,mp4a.40.2']};
+export const availableFormats = (): ExportFormat[] => typeof MediaRecorder==='undefined'?[]:(['webm','mp4'] as const).filter(format=>codecs[format].some(type=>MediaRecorder.isTypeSupported(type)&&(format==='webm'||!!document.createElement('video').canPlayType(type))));
+export type ExportSettings = { format?:ExportFormat; width: number; height: number; signal: AbortSignal; onProgress: (progress: number) => void };
 const check = (signal: AbortSignal) => { if (signal.aborted) throw new DOMException('Export cancelled', 'AbortError'); };
 function waitMedia(el: HTMLMediaElement, event: string, signal: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -28,8 +31,9 @@ export async function renderWebM(clips: Clip[], tracks: Track[], media: MediaIte
   const duration = projectDuration(clips);
   if (!duration) throw new Error('The timeline is empty.');
   if (!window.MediaRecorder || !HTMLCanvasElement.prototype.captureStream || !window.AudioContext) throw new Error('This browser does not support video rendering with audio.');
-  const mime = ['video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm'].find(type => MediaRecorder.isTypeSupported(type));
-  if (!mime) throw new Error('WebM encoding is unavailable. Try a recent Chromium or Firefox browser.');
+  const format=settings.format??'webm';
+  const mime = codecs[format].find(type => MediaRecorder.isTypeSupported(type)&&(format==='webm'||!!document.createElement('video').canPlayType(type)));
+  if (!mime) throw new Error('The requested format is unavailable in this browser. Choose a supported format.');
   if (document.hidden) throw new Error('Keep the editor tab visible during export.');
   const canvas = document.createElement('canvas');
   canvas.width = width; canvas.height = height;
@@ -86,7 +90,7 @@ export async function renderWebM(clips: Clip[], tracks: Track[], media: MediaIte
     check(signal);
     function draw(time: number, play: boolean) {
       const scene = sceneAt(clips, tracks, media, time);
-      const audible = new Map(scene.audible.map(layer => [layer.clip.id, clipVolume(layer.clip)]));
+      const audible = new Map(scene.audible.map(layer => [layer.clip.id, gainAt(layer.clip,layer.sourceTime)]));
       const live = [...scene.visual, ...scene.audible.filter(layer => layer.item.type === 'audio')];
       const nextActive = new Set(live.map(layer => layer.clip.id));
       for (const id of active) if (!nextActive.has(id)) {
@@ -110,16 +114,22 @@ export async function renderWebM(clips: Clip[], tracks: Track[], media: MediaIte
       ctx!.fillStyle = '#000';
       ctx!.globalAlpha = 1;
       ctx!.fillRect(0, 0, width, height);
-      for (const {clip} of scene.visual) {
+      for (const {clip,sourceTime} of scene.visual) {
         const source = prepared.get(clip.id);
         const element = source?.image ?? source?.element;
         if (!element || !(element instanceof HTMLImageElement || element instanceof HTMLVideoElement)) continue;
         const w = element instanceof HTMLImageElement ? element.naturalWidth : element.videoWidth;
         const h = element instanceof HTMLImageElement ? element.naturalHeight : element.videoHeight;
         if (!w || !h || (element instanceof HTMLVideoElement && element.readyState < 2)) continue;
-        const scale = Math.min(width / w, height / h);
-        ctx!.globalAlpha = clipOpacity(clip);
-        ctx!.drawImage(element, (width-w*scale)/2, (height-h*scale)/2, w*scale, h*scale);
+        const visual=visualAt(clip,sourceTime);
+        const scale = Math.min(width / w, height / h)*visual.scale;
+        ctx!.save();
+        ctx!.globalAlpha = visual.opacity;
+        ctx!.filter=visual.filter;
+        ctx!.translate(width/2+visual.x*width/100,height/2+visual.y*height/100);
+        ctx!.rotate(visual.rotation*Math.PI/180);
+        ctx!.drawImage(element,-w*scale/2,-h*scale/2,w*scale,h*scale);
+        ctx!.restore();
       }
       ctx!.globalAlpha = 1;
     }
@@ -149,8 +159,15 @@ export async function renderWebM(clips: Clip[], tracks: Track[], media: MediaIte
     check(signal);
     if (recorderError) throw recorderError;
     if (!chunks.length) throw new Error('The browser produced an empty recording.');
+    const blob=new Blob(chunks,{type:'video/'+format});
+    const probe=document.createElement('video'),url=URL.createObjectURL(blob);
+    try{
+      const loaded=waitMedia(probe,'loadedmetadata',signal);
+      probe.preload='metadata';probe.src=url;await loaded;
+      if(probe.videoWidth!==width||probe.videoHeight!==height)throw new Error('The encoder did not produce a valid video stream. Choose WebM or another supported browser.');
+    }finally{probe.removeAttribute('src');probe.load();URL.revokeObjectURL(url);}
     onProgress(1);
-    return new Blob(chunks, {type: 'video/webm'});
+    return blob;
   } finally {
     if (recorder && recorder.state !== 'inactive') recorder.stop();
     stream?.getTracks().forEach(track => track.stop());

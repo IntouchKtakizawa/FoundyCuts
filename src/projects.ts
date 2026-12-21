@@ -1,4 +1,4 @@
-import type { MediaItem, ProjectDocument } from './model';
+import {transformKeys,transformLimits,type MediaItem,type ProjectDocument} from './model';
 
 export type SavedProject = { doc: ProjectDocument; files: File[] };
 const DB = 'foundycuts-v1';
@@ -35,6 +35,24 @@ export function validDocument(value: unknown): value is ProjectDocument {
     if (asset.type !== 'image' && clip.inPoint + clip.duration > asset.duration + .101) return false;
     if (clip.muted !== undefined && typeof clip.muted !== 'boolean') return false;
     for (const key of ['opacity','volume']) if (clip[key] !== undefined && (!finite(clip[key]) || clip[key] < 0 || clip[key] > 1)) return false;
+    for (const key of transformKeys) {
+      const range=transformLimits[key],v=clip[key];
+      if(v!==undefined&&(!finite(v)||v<range[0]||v>range[1])) return false;
+    }
+    for(const key of ['brightness','contrast','saturation']) if(clip[key]!==undefined&&(!finite(clip[key])||clip[key]<0||clip[key]>2))return false;
+    for(const key of ['fadeIn','fadeOut']) if(clip[key]!==undefined&&(!finite(clip[key])||clip[key]<0||clip[key]>86400))return false;
+    if(clip.keyframes!==undefined){
+      if(!Array.isArray(clip.keyframes)||clip.keyframes.length>10000)return false;
+      let last=-1;
+      for(const frame of clip.keyframes){
+        if(!object(frame)||!finite(frame.time)||frame.time<=last||frame.time<0||frame.time>86400)return false;
+        for(const key of transformKeys){
+          const v=frame[key],range=transformLimits[key];
+          if(!finite(v)||v<range[0]||v>range[1])return false;
+        }
+        last=frame.time;
+      }
+    }
     ids.add(clip.id);
   }
   return true;

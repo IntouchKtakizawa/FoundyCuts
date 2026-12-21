@@ -36,3 +36,23 @@ describe('scene ordering and audio selection', () => {
     expect(sceneAt(clips,initialTracks.map(t=>({...t,hidden:t.id==='v2'})),media,2).visual.map(l=>l.clip.id)).toEqual(['overlay']);
   });
 });
+
+describe('creative editing evaluation', () => {
+  it('interpolates source-time keyframes and keeps them through splits', async () => {
+    const {upsertKeyframe,transformAt,visualAt,splitClip}=await import('./model');
+    const clip={...sample, start:0, inPoint:0, duration:4};
+    const frames=upsertKeyframe(clip,0,{x:0,scale:1,opacity:1});
+    const animated={...clip,keyframes:upsertKeyframe({...clip,keyframes:frames},4,{x:50,scale:2,opacity:.5})};
+    expect(transformAt(animated,2)).toMatchObject({x:25,scale:1.5,opacity:.75});
+    const split=splitClip(animated,2)!;
+    expect(visualAt(split[1],3).x).toBeCloseTo(37.5);
+  });
+  it('fades both image opacity and audio gain at the clip edges', async () => {
+    const {visualAt,gainAt}=await import('./model');
+    const clip={...sample,inPoint:2,duration:4,fadeIn:1,fadeOut:1,volume:.8};
+    expect(visualAt(clip,2.5).opacity).toBeCloseTo(.5);
+    expect(gainAt(clip,2.5)).toBeCloseTo(.4);
+    expect(visualAt(clip,5.5).opacity).toBeCloseTo(.5);
+    expect(visualAt(clip,4).opacity).toBe(1);
+  });
+});

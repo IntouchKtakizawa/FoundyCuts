@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { clipOpacity, clipVolume, sceneAt, type Clip, type MediaItem, type Track } from './model';
+import { gainAt, visualAt, sceneAt, type Clip, type MediaItem, type Track } from './model';
 
 function MediaLayer({ item, clip, sourceTime, playing, audible, visible }: {
   item: MediaItem; clip: Clip; sourceTime: number; playing: boolean; audible: boolean; visible: boolean;
@@ -11,7 +11,7 @@ function MediaLayer({ item, clip, sourceTime, playing, audible, visible }: {
     const element = ref.current;
     if (!element) return;
     const state = latest.current;
-    element.volume = clipVolume(clip);
+    element.volume = gainAt(clip,state.sourceTime);
     element.muted = !state.audible;
     if (element.readyState >= 1 && (!state.playing || Math.abs(element.currentTime - state.sourceTime) > .18)) {
       const target = Math.min(Math.max(0, state.sourceTime), Math.max(0, element.duration - .001));
@@ -20,9 +20,10 @@ function MediaLayer({ item, clip, sourceTime, playing, audible, visible }: {
     if (state.playing && element.paused) void element.play().catch(() => {});
     else if (!state.playing && !element.paused) element.pause();
   };
-  useEffect(sync, [sourceTime, playing, audible, clip.volume]);
+  useEffect(sync, [sourceTime, playing, audible, clip.volume, clip.fadeIn, clip.fadeOut]);
   useEffect(() => { const element = ref.current; return () => { element?.pause(); }; }, []);
-  const style = {opacity: clipOpacity(clip), visibility: visible ? 'visible' as const : 'hidden' as const};
+  const visual=visualAt(clip,sourceTime);
+  const style = {opacity:visual.opacity,transform:`translate(${visual.x}%, ${visual.y}%) rotate(${visual.rotation}deg) scale(${visual.scale})`,filter:visual.filter,visibility: visible ? 'visible' as const : 'hidden' as const};
   if (item.type === 'image') return visible ? <img src={item.url} style={style} alt="" draggable={false}/> : null;
   if (item.type === 'video') return <video ref={el => {ref.current = el;}} src={item.url} style={style} playsInline preload="auto" onLoadedMetadata={sync}/>;
   return <audio ref={el => {ref.current = el;}} src={item.url} preload="auto" onLoadedMetadata={sync}/>;
