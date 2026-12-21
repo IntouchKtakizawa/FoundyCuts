@@ -3,3 +3,6 @@ dist/
 *.local
 .DS_Store
 .env*
+*.tsbuildinfo
+test-results/
+playwright-report/

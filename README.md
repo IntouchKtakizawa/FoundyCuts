@@ -1,61 +1,55 @@
-# FoundyCuts 🎬
+# FoundyCuts
 
-A local-first, browser-based video editing studio by DevFoundy. Built with React, TypeScript, Vite and Zustand.
+A local-first, browser-based video editing workspace by DevFoundy.
 
-## Status: v0.1.0 technical preview
+## v0.2.0 — technical preview
 
-The first milestone delivers:
-- Import of local video, audio and still-image assets.
-- Four-track timeline with drag/drop, clip movement, left/right trim, selection and snapping.
-- Program monitor and simple audio preview with a transport and timecode.
-- Split at playhead, delete, undo/redo, timeline zoom and track mute/visibility.
-- Inspector with numeric position, in-point and duration controls.
-- Save a **metadata-only** project JSON (it does **not** embed media and cannot yet reopen saved projects).
-- Experimental **silent WebM** export via Canvas and MediaRecorder.
-- Pure timeline functions and basic unit tests.
-- GitHub Pages deployment workflow.
+- Import local video, audio and image files; drag media onto four editing tracks.
+- Non-destructive trimming, splitting, movement, snapping, playhead scrubbing, zoom and undo/redo.
+- Layered program monitor with opacity and per-clip volume; track visibility and mute.
+- IndexedDB autosave recovers the current workspace and its source media after reload.
+- Portable `.foundycuts` project files contain the edit data **and original media bytes**. Open them from the editor. Download a backup before starting a new project or clearing site data.
+- WebM export at 720p or 1080p, with composited visual layers and mixed audio, progress and cancellation.
+- No media uploads or external font requests. Processing happens on your device.
 
-**Important:** This is not yet a production video editor. No reliable multitrack audio mixing, MP4 export, background rendering, transitions, effects, project reopening, permanent autosave or media relinking. Editing state is lost upon reload unless manually saved as timeline metadata. Export is performed in approximate real time and may be slow or frame-inaccurate. The preview/export shows only the top active visible video track; overlapping visuals are not composited.
+### Development
 
-## Development
+Use Node 22 or later.
 
 ```bash
-npm install
+npm ci
 npm run dev
-npm run test
+npm test
 npm run build
+npx playwright install chromium
+npm run test:e2e
 ```
 
-## Shortcuts
+The unit tests cover timeline maths, layer ordering and portable-project validation and byte-perfect round trips. The Chromium smoke test exercises importing images/audio, trimming, restoring an autosaved workspace, portable save/open, rendering WebM, reimporting the render as video, and playback. A local render was independently checked with FFprobe for video and audio streams and with FFmpeg for a non-silent audio signal.
+
+### Shortcuts
 
 | Key | Action |
 |---|---|
-| Space | Play/pause |
+| Space | Play / pause |
 | S | Split selected clip at playhead |
-| Delete | Remove selected clip |
+| Delete | Delete selected clip |
 | Ctrl/Cmd + Z | Undo |
 | Ctrl/Cmd + Shift + Z | Redo |
-| Ctrl/Cmd + S | Download project metadata JSON |
-| Left/Right | Step frame |
+| Ctrl/Cmd + S | Download portable project |
+| Left / Right | Step frame |
+| Escape | Pause playback |
 
-Use only videos/audio you have rights to edit.
+### Limitations
 
-## Deployment
+This is a technical preview, not a production-grade NLE. Supported media formats depend on your browser. Chromium has been tested; Safari/Firefox and 1080p export still need independent checks. The exporter renders approximately in real time, requires the tab to stay visible, and is not reliably frame-accurate. Audio mixing uses browser media elements and Web Audio, not offline sample-accurate mixing. Long projects and many clips may consume substantial memory because export prepares each clip separately. MP4, transitions, rich titles, keyframes, proxy media and waveforms are still planned.
 
-The Vite base path is `/FoundyCuts/`, appropriate for a GitHub Pages project website. A workflow is provided in `.github/workflows/deploy.yml`. Set **Settings → Pages → Build and deployment → Source: GitHub Actions** to activate. Deployment has not yet been verified.
+Local autosave is best effort, stores one workspace per browser origin, and can fail if storage is full or unavailable; it is not instant and does not synchronize between tabs or devices. Download a portable backup before closing after changes or clearing browser data. Portable project files are not compressed and include the original media; treat them as private if your sources are private. Use media you have permission to edit.
 
-## Next engineering milestones
+### Deployment
 
-**0.2** Persistent OPFS/IndexedDB media, correct reopen/relink, thumbnails, ripple editing and media lifecycle.
+Vite uses the GitHub Pages base path `/FoundyCuts/`. Set **Settings → Pages → Build and deployment → GitHub Actions**. The deployment workflow builds and tests the project before publishing from main. The development branch is not published automatically.
 
-**0.3** A properly composited multitrack preview, Web Audio mix graph and audio in export.
+### Architecture and next milestones
 
-**0.4** Transitions, keyframes, titles, transform controls and colour grading.
-
-**0.5** Robust WebCodecs/rendering pipeline, proxy playback, performant seeking, MP4 when supported and export cancel/retry.
-
-**1.0** Cross-browser QA, accessibility, performance benchmarks and documentation.
-
-## License
-
-See the existing [LICENSE](LICENSE).
+See [HANDOFF.md](HANDOFF.md) for implementation details and priorities. See [LICENSE](LICENSE) for the repository license.

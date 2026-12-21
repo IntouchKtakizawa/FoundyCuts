@@ -7,7 +7,7 @@ type State = {
   setTime: (time: number) => void; setPlaying: (playing: boolean) => void; setSelected: (id: string | null) => void;
   setZoom: (zoom: number) => void; setTitle: (title: string) => void; updateClip: (id: string, changes: Partial<Clip>, snap?: boolean) => void;
   removeSelected: () => void; splitSelected: () => void; toggleTrack: (id: string, property: 'muted' | 'hidden') => void;
-  undo: () => void; redo: () => void; document: () => ProjectDocument; reset: () => void;
+  undo: () => void; redo: () => void; document: () => ProjectDocument; reset: () => void; restore: (doc: ProjectDocument, media: MediaItem[]) => void;
 };
 function saveChange(state: State, clips: Clip[], tracks = state.tracks): Partial<State> {
   return { clips, tracks, history: [...state.history.slice(-49), { clips: state.clips, tracks: state.tracks }], future: [] };
@@ -26,8 +26,8 @@ export const useEditor = create<State>((set, get) => ({
     const clip: Clip = { id: crypto.randomUUID(), mediaId, trackId: targetTrack, name: media.name, start: start ?? projectDuration(s.clips.filter(c => c.trackId === targetTrack)), inPoint: 0, duration };
     return { ...saveChange(s, [...s.clips, clip]), selectedClipId: clip.id };
   }),
-  setTime: time => set({ currentTime: Math.max(0, time) }),
-  setPlaying: playing => set({ playing }),
+  setTime: time => set(s => ({ currentTime: clamp(Number.isFinite(time) ? time : 0, 0, projectDuration(s.clips)) })),
+  setPlaying: playing => set(s => ({ playing: playing && s.clips.length > 0, currentTime: playing && s.currentTime >= projectDuration(s.clips) ? 0 : s.currentTime })),
   setSelected: selectedClipId => set({ selectedClipId }),
   setZoom: zoom => set({ zoom: clamp(zoom, 24, 240) }),
   setTitle: title => set({ title }),
@@ -36,6 +36,7 @@ export const useEditor = create<State>((set, get) => ({
     if (!clip) return s;
     const otherClips = s.clips.filter(c => c.id !== id);
     const candidates = [0, ...otherClips.flatMap(c => [c.start, endOf(c)])];
+    if (Object.values(changes).some(value => typeof value === 'number' && !Number.isFinite(value))) return s;
     const startValue = Math.max(0, changes.start ?? clip.start);
     const start = shouldSnap ? snapTime(startValue, candidates, 10 / s.zoom) : startValue;
     const next = { ...clip, ...changes, start, duration: Math.max(.1, changes.duration ?? clip.duration), inPoint: Math.max(0, changes.inPoint ?? clip.inPoint) };
@@ -44,6 +45,8 @@ export const useEditor = create<State>((set, get) => ({
       next.inPoint = Math.min(next.inPoint, Math.max(0, media.duration - .1));
       next.duration = Math.min(next.duration, Math.max(.1, media.duration - next.inPoint));
     }
+    if (next.opacity !== undefined) next.opacity = clamp(next.opacity, 0, 1);
+    if (next.volume !== undefined) next.volume = clamp(next.volume, 0, 1);
     return saveChange(s, s.clips.map(c => c.id === id ? next : c));
   }),
   removeSelected: () => set(s => s.selectedClipId ? { ...saveChange(s, s.clips.filter(c => c.id !== s.selectedClipId)), selectedClipId: null } : s),
@@ -66,8 +69,12 @@ export const useEditor = create<State>((set, get) => ({
   }),
   document: () => {
     const s = get();
-    return { version: 1, title: s.title, fps: 30, width: 1920, height: 1080, tracks: s.tracks, clips: s.clips, media: s.media.map(({ id, name, type, duration }) => ({ id, name, type, duration })) };
+    return { version: 1, title: s.title.trim() || 'Untitled Project', fps: 30, width: 1920, height: 1080, tracks: s.tracks, clips: s.clips, media: s.media.map(({ id, name, type, duration }) => ({ id, name, type, duration })) };
   },
+  restore: (doc, media) => set(s => {
+    s.media.forEach(m => URL.revokeObjectURL(m.url));
+    return {title: doc.title, tracks: doc.tracks, clips: doc.clips, media, currentTime: 0, playing: false, selectedClipId: null, history: [], future: []};
+  }),
   reset: () => set(s => {
     s.media.forEach(m => URL.revokeObjectURL(m.url));
     return { title: 'Untitled Project', clips: [], media: [], tracks: initialTracks, currentTime: 0, selectedClipId: null, playing: false, history: [], future: [] };
